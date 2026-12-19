@@ -73,6 +73,7 @@ def _strip_small(n, fac):
 def _brent_plain(n, c=1, start=2):
     if n % 2 == 0:
         return 2
+    _gcd = gcd
     y, r, q, g = start % n, 1, 1, 1
     while g == 1:
         x = y
@@ -84,7 +85,7 @@ def _brent_plain(n, c=1, start=2):
             for _ in range(min(128, r - k)):
                 y = (y * y + c) % n
                 q = q * abs(x - y) % n
-            g = gcd(q, n)
+            g = _gcd(q, n)
             k += 128
         r <<= 1
         if r > (1 << 24):
@@ -92,13 +93,14 @@ def _brent_plain(n, c=1, start=2):
     if g == n:
         while True:
             ys = (ys * ys + c) % n
-            g = gcd(abs(x - ys), n)
+            g = _gcd(abs(x - ys), n)
             if g > 1:
                 break
     return g if 1 < g < n else None
 
 def _packed_round(chunk, c, start):
     """One Brent run modulo the product of chunk; returns {index: factor}."""
+    _gcd = gcd
     mod = 1
     for n in chunk:
         mod *= n
@@ -115,7 +117,7 @@ def _packed_round(chunk, c, start):
             for _ in range(min(128, r - k)):
                 y = (y * y + c) % mod
                 q = q * abs(x - y) % mod
-            g = gcd(q, mod)
+            g = _gcd(q, mod)
             k += 128
         r <<= 1
         if r > (1 << 22):
@@ -125,17 +127,17 @@ def _packed_round(chunk, c, start):
         # backtrack the last block one step at a time to isolate factors
         for _ in range(256):
             ys = (ys * ys + c) % mod
-            gg = gcd(abs(x - ys), mod)
+            gg = _gcd(abs(x - ys), mod)
             if gg > 1:
                 for i, n in enumerate(chunk):
-                    gi = gcd(gg, n)
+                    gi = _gcd(gg, n)
                     if 1 < gi < n:
                         found[i] = gi
                 if found:
                     return found
         return {}
     for i, n in enumerate(chunk):
-        gi = gcd(g, n)
+        gi = _gcd(g, n)
         if 1 < gi < n:
             found[i] = gi
     return found
@@ -187,7 +189,11 @@ def solve_batch(nums):
             _factor_into(root, facs[i])
             continue
         hard.append((i, m))
-    # CRT-pack hard composites into chunks of at most 128 bits
+    # CRT-pack hard composites into chunks of at most 128 bits: pairs of
+    # 62-bit semiprimes share one Brent sequence modulo their product, and
+    # the first collision modulo either hidden factor ends the round early,
+    # so a pair costs little more than one plain Brent run. Wider chunks
+    # measured slower (big-modulus multiplication eats the saving).
     chunks, cur, bits = [], [], 0
     for item in hard:
         b = item[1].bit_length()
